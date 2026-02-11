@@ -12,7 +12,7 @@ interface OrderEntryProps {
 
 const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
   const { activeTableId, createOrder, tables, orders, closeOrder } = useApp();
-  const [selectedCategory, setSelectedCategory] = useState<string>('PLATTER');
+  const [selectedCategory, setSelectedCategory] = useState<string>('FORMULES');
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
   
@@ -52,7 +52,14 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
     }));
   };
 
-  const categories = ['PLATTER', 'MAIN', 'STARTER', 'COCKTAIL', 'DRINK', 'WINE'];
+  const categories = [
+    { id: 'FORMULES', label: 'Formules' },
+    { id: 'PLATS', label: 'Plats' },
+    { id: 'COCKTAIL', label: 'Cocktails' },
+    { id: 'BOISSONS', label: 'Boissons' },
+    { id: 'VIN', label: 'Vins' }
+  ];
+
   const filteredItems = MENU_ITEMS.filter(item => item.category === selectedCategory);
 
   const cartTotal = cart.reduce((sum, item) => sum + (item.menuItem.price * item.quantity), 0);
@@ -106,14 +113,14 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
         <div className="flex gap-2 p-4 overflow-x-auto no-scrollbar shrink-0">
           {categories.map(cat => (
             <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
+              key={cat.id}
+              onClick={() => setSelectedCategory(cat.id)}
               className={`px-6 py-3 rounded-xl text-sm font-semibold transition-all whitespace-nowrap
-                ${selectedCategory === cat 
+                ${selectedCategory === cat.id 
                   ? 'bg-white text-charcoal shadow-lg' 
                   : 'bg-white/5 text-neutral-400 hover:bg-white/10'}`}
             >
-              {cat}
+              {cat.label}
             </button>
           ))}
         </div>
@@ -136,6 +143,11 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
                  </div>
               </GlassCard>
             ))}
+            {filteredItems.length === 0 && (
+              <div className="col-span-full py-10 text-center text-neutral-500">
+                Aucun article disponible dans cette catégorie.
+              </div>
+            )}
           </div>
         </div>
       </div>
