@@ -1,0 +1,7 @@
+{
+  "name": "Meat'in OS  - Diamond Edition",
+  "description": "Premium Local-First Restaurant Management System designed for high-performance offline capability. Features Waiter POS, Kitchen Display System (KDS), and Manager Analytics with optimistic UI updates.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
