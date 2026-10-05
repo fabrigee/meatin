@@ -1,27 +1,63 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import { UserRole } from '../types';
-import { LogOut, LayoutGrid, ChefHat, FileText, Wifi, WifiOff } from 'lucide-react';
+import { LogOut, LayoutGrid, ChefHat, FileText, Wifi, WifiOff, Settings, Package } from 'lucide-react';
 import HapticButton from './ui/HapticButton';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { role, setRole, notifications } = useApp();
   const [online, setOnline] = React.useState(navigator.onLine);
+  const [currentHash, setCurrentHash] = React.useState(window.location.hash);
 
   React.useEffect(() => {
     const handleOnline = () => setOnline(true);
     const handleOffline = () => setOnline(false);
+    const handleHash = () => setCurrentHash(window.location.hash);
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('hashchange', handleHash);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('hashchange', handleHash);
     };
   }, []);
 
   if (!role) {
     return <main className="h-screen w-full bg-charcoal text-white">{children}</main>;
   }
+
+  // Stock role (dedicated phone) gets full screen standalone view
+  if (role === UserRole.STOCK) {
+    return (
+      <main className="h-screen w-full bg-charcoal text-white overflow-hidden relative">
+        {children}
+        {/* Floating Notifications */}
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 flex flex-col gap-2 pointer-events-none z-50 w-full max-w-sm px-4">
+          {notifications.map((msg, idx) => (
+            <div key={idx} className="animate-slide-up rounded-xl bg-neutral-800/95 backdrop-blur-xl p-3 shadow-2xl border border-white/10 text-white text-center text-xs font-semibold">
+              {msg}
+            </div>
+          ))}
+        </div>
+      </main>
+    );
+  }
+
+  const staffDisplayName = 
+    role === UserRole.WAITER 
+      ? 'Serveuse (Abdoul)' 
+      : role === UserRole.CHEF 
+        ? 'Chef Jean-Pierre' 
+        : role === UserRole.STOCK 
+          ? 'Équipe Stock' 
+          : 'Fatou (Direction)';
+
+  const isFloor = currentHash === '#floor' || !currentHash;
+  const isKitchen = currentHash === '#kitchen';
+  const isStock = currentHash === '#stock';
+  const isReports = currentHash === '#dashboard';
+  const isAdmin = currentHash === '#admin';
 
   return (
     <div className="flex h-screen w-full flex-col bg-charcoal text-white overflow-hidden">
@@ -30,7 +66,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         <div className="flex items-center gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-meat text-white font-bold">M</div>
           <span className="text-lg font-semibold tracking-wide hidden sm:block">Meat'in Grill</span>
-          <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-neutral-400">v2.0</span>
+          <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs font-medium text-neutral-400">v2.1</span>
         </div>
 
         <div className="flex items-center gap-4">
@@ -40,7 +76,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           </div>
           <div className="h-4 w-px bg-white/10"></div>
           <span className="text-sm text-neutral-300 font-medium hidden sm:block">
-            {role === UserRole.WAITER ? 'Abdoul' : role === UserRole.CHEF ? 'Chef Jean-Pierre' : 'Fatou'}
+            {staffDisplayName}
           </span>
           <HapticButton variant="ghost" size="sm" onClick={() => setRole(null)}>
             <LogOut size={18} />
@@ -62,28 +98,42 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         </div>
       </main>
 
-      {/* Bottom Navigation (Visible mostly for Waiter/Manager, maybe simplified for Chef) */}
+      {/* Bottom Navigation */}
       {role !== UserRole.CHEF && (
         <nav className="h-20 shrink-0 border-t border-white/5 bg-charcoal-light pb-safe">
-          <div className="grid h-full grid-cols-3">
+          <div className={`grid h-full ${role === UserRole.MANAGER ? 'grid-cols-5' : 'grid-cols-4'}`}>
             <button 
                onClick={() => window.location.hash = '#floor'}
-               className="flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-white transition-colors">
-              <LayoutGrid size={24} />
-              <span className="text-xs font-medium">Salle</span>
+               className={`flex flex-col items-center justify-center gap-1 ${isFloor ? 'text-meat' : 'text-neutral-400 hover:text-white'} transition-colors`}>
+              <LayoutGrid size={22} />
+              <span className="text-[11px] font-medium">Salle</span>
             </button>
             <button 
-               onClick={() => window.location.hash = '#kitchen'} // For demo purposes allowing waiter to see kitchen
-               className="flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-white transition-colors">
-              <ChefHat size={24} />
-              <span className="text-xs font-medium">Cuisine (View)</span>
+               onClick={() => window.location.hash = '#kitchen'}
+               className={`flex flex-col items-center justify-center gap-1 ${isKitchen ? 'text-meat' : 'text-neutral-400 hover:text-white'} transition-colors`}>
+              <ChefHat size={22} />
+              <span className="text-[11px] font-medium">Cuisine</span>
+            </button>
+            <button 
+               onClick={() => window.location.hash = '#stock'}
+               className={`flex flex-col items-center justify-center gap-1 ${isStock ? 'text-meat' : 'text-neutral-400 hover:text-white'} transition-colors`}>
+              <Package size={22} />
+              <span className="text-[11px] font-medium">Stock</span>
             </button>
              <button 
                onClick={() => window.location.hash = '#dashboard'}
-               className="flex flex-col items-center justify-center gap-1 text-neutral-400 hover:text-white transition-colors">
-              <FileText size={24} />
-              <span className="text-xs font-medium">Rapports</span>
+               className={`flex flex-col items-center justify-center gap-1 ${isReports ? 'text-meat' : 'text-neutral-400 hover:text-white'} transition-colors`}>
+              <FileText size={22} />
+              <span className="text-[11px] font-medium">Rapports</span>
             </button>
+            {role === UserRole.MANAGER && (
+              <button 
+                onClick={() => window.location.hash = '#admin'}
+                className={`flex flex-col items-center justify-center gap-1 ${isAdmin ? 'text-meat' : 'text-neutral-400 hover:text-white'} transition-colors`}>
+                <Settings size={22} />
+                <span className="text-[11px] font-medium">Admin</span>
+               </button>
+            )}
           </div>
         </nav>
       )}

@@ -3,5 +3,8 @@
   "description": "Premium Local-First Restaurant Management System designed for high-performance offline capability. Features Waiter POS, Kitchen Display System (KDS), and Manager Analytics with optimistic UI updates.",
   "requestFramePermissions": [
     "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
   ]
 }

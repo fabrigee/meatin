@@ -1,7 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import { OrderStatus } from '../types';
-import GlassCard from '../components/ui/GlassCard';
 import HapticButton from '../components/ui/HapticButton';
 import { Clock, CheckCircle, Flame } from 'lucide-react';
 

@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "A single menu item available for order.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "price": { "type": "number" },
+        "category": { "type": "string", "enum": ["FORMULES", "PLATS", "STARTER", "COCKTAIL", "BOISSONS", "VIN", "DESSERT"] },
+        "description": { "type": "string" },
+        "image": { "type": "string" }
+      },
+      "required": ["name", "price", "category"]
+    },
+    "Table": {
+      "title": "Table",
+      "description": "A table in the restaurant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "number" },
+        "seats": { "type": "number" },
+        "status": { "type": "string", "enum": ["AVAILABLE", "OCCUPIED", "RESERVED", "ATTENTION"] },
+        "currentOrderId": { "type": "string" }
+      },
+      "required": ["id", "seats", "status"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "A customer order linked to a table.",
+      "type": "object",
+      "properties": {
+        "tableId": { "type": "number" },
+        "items": { "type": "array" },
+        "status": { "type": "string", "enum": ["PENDING", "PREPARING", "READY", "SERVED", "PAID"] },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "serverName": { "type": "string" },
+        "total": { "type": "number" }
+      },
+      "required": ["tableId", "items", "status", "createdAt", "updatedAt", "serverName", "total"]
+    },
+    "Staff": {
+      "title": "Staff",
+      "description": "A staff profile and pin configuration.",
+      "type": "object",
+      "properties": {
+         "name": { "type": "string" },
+         "pin": { "type": "string" },
+         "role": { "type": "string", "enum": ["WAITER", "CHEF", "MANAGER", "STOCK"] }
+      },
+      "required": ["name", "pin", "role"]
+    },
+    "StockMovement": {
+      "title": "StockMovement",
+      "description": "Record of a stock transaction: sale entry, purchase entry, or inventory adjustment.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "enum": ["SALE", "PURCHASE", "ADJUSTMENT"] },
+        "itemId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "category": { "type": "string" },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "notes": { "type": "string" },
+        "recordedBy": { "type": "string" },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["type", "itemName", "quantity", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/menu_items/{menuItemId}": {
+      "schema": { "$ref": "#/entities/MenuItem" },
+      "description": "Collection of all menu items (Read-only for staff, written by admins/managers)."
+    },
+    "/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/Table" },
+      "description": "Collection of tables. Their statuses are updated dynamically."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Collection of live and past orders."
+    },
+    "/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/Staff" },
+      "description": "Collection of staff with their passwords (accessible only for checks and by managers)."
+    },
+    "/stock_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovement" },
+      "description": "Collection of stock movements: sales, purchases, and adjustments."
+    }
+  }
+}

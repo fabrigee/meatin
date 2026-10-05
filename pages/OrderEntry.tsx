@@ -1,20 +1,21 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { MENU_ITEMS, CURRENCY } from '../constants';
+import { CURRENCY } from '../constants';
 import { MenuItem, OrderItem, OrderStatus } from '../types';
 import HapticButton from '../components/ui/HapticButton';
 import GlassCard from '../components/ui/GlassCard';
-import { ChevronLeft, Plus, Minus, Trash2, ShoppingBag, Search } from 'lucide-react';
+import { ChevronLeft, Plus, Minus, Trash2, ShoppingBag, Search, X } from 'lucide-react';
 
 interface OrderEntryProps {
   onBack: () => void;
 }
 
 const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
-  const { activeTableId, createOrder, tables, orders, closeOrder } = useApp();
+  const { activeTableId, createOrder, orders, closeOrder, menuItems } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<string>('FORMULES');
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isCartOpen, setIsCartOpen] = useState(false);
   
   // Check if there's already an active order for this table
   const existingOrder = useMemo(() => {
@@ -60,7 +61,7 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
     { id: 'VIN', label: 'Vins' }
   ];
 
-  const filteredItems = MENU_ITEMS.filter(item => item.category === selectedCategory);
+  const filteredItems = menuItems.filter(item => item.category === selectedCategory && item.isAvailable !== false);
 
   const cartTotal = cart.reduce((sum, item) => sum + (item.menuItem.price * item.quantity), 0);
   
@@ -73,6 +74,7 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
         createOrder(activeTableId, cart);
         setCart([]);
         setIsProcessing(false);
+        setIsCartOpen(false);
         onBack();
     }, 400); // 400ms adequate delay feeling
   };
@@ -81,15 +83,16 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
     if (existingOrder) {
         if(confirm(`Clôturer la table ${activeTableId} et encaisser ${existingOrder.total} ${CURRENCY}?`)) {
             closeOrder(existingOrder.id);
+            setIsCartOpen(false);
             onBack();
         }
     }
   };
 
   return (
-    <div className="flex h-full flex-col md:flex-row bg-charcoal">
+    <div className="flex h-full w-full bg-charcoal relative overflow-hidden">
       {/* Left Panel: Menu */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden">
+      <div className="flex-1 flex flex-col h-full w-full overflow-hidden">
         {/* Header */}
         <div className="flex items-center gap-4 p-4 border-b border-white/5">
           <HapticButton variant="ghost" size="sm" onClick={onBack}>
@@ -127,7 +130,7 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
 
         {/* Menu Grid */}
         <div className="flex-1 overflow-y-auto p-4 pt-0">
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 pb-24">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4 pb-32">
             {filteredItems.map(item => (
               <GlassCard key={item.id} hoverEffect onClick={() => addToCart(item)} className="p-0 overflow-hidden group">
                  <div className="relative h-32 w-full overflow-hidden">
@@ -152,14 +155,44 @@ const OrderEntry: React.FC<OrderEntryProps> = ({ onBack }) => {
         </div>
       </div>
 
+      {/* Mobile Floating Cart Summary */}
+      <div className="md:hidden absolute bottom-0 left-0 right-0 p-4 z-30 bg-gradient-to-t from-charcoal via-charcoal/90 to-transparent pointer-events-none pb-safe">
+        <div className="pointer-events-auto">
+          <button 
+            className="w-full bg-meat text-white shadow-2xl flex justify-between items-center p-4 rounded-2xl active:scale-95 transition-transform"
+            onClick={() => setIsCartOpen(true)}
+          >
+            <div className="flex items-center gap-3">
+               <div className="bg-black/20 p-2 rounded-lg">
+                 <ShoppingBag size={20} />
+               </div>
+               <div className="flex flex-col items-start leading-tight">
+                 <span className="font-bold text-sm">Voir Panier ({cart.length})</span>
+                 {existingOrder && <span className="text-[10px] text-white/80">En cours: {existingOrder.total.toLocaleString()} {CURRENCY}</span>}
+               </div>
+            </div>
+            <span className="text-lg font-bold">{cartTotal.toLocaleString()} {CURRENCY}</span>
+          </button>
+        </div>
+      </div>
+
       {/* Right Panel: Cart / Current Order */}
-      <div className="w-full md:w-96 bg-charcoal-light border-l border-white/5 flex flex-col h-[40vh] md:h-full z-10 shadow-2xl">
-        <div className="p-4 border-b border-white/5 flex items-center justify-between">
+      <div className={`
+        absolute inset-0 z-40 bg-charcoal flex flex-col shadow-2xl transition-transform duration-300
+        md:static md:w-96 md:bg-charcoal-light md:border-l md:border-white/5 md:translate-y-0 md:z-10
+        ${isCartOpen ? 'translate-y-0' : 'translate-y-full'}
+      `}>
+        <div className="p-4 border-b border-white/5 flex items-center justify-between shrink-0 pt-safe">
            <h3 className="font-bold text-lg flex items-center gap-2">
              <ShoppingBag size={20} className="text-meat" />
              Panier
            </h3>
-           <span className="text-sm font-mono text-neutral-400">{cart.length} items</span>
+           <div className="flex items-center gap-4">
+             <span className="text-sm font-mono text-neutral-400">{cart.length} items</span>
+             <button className="md:hidden text-neutral-400 hover:text-white p-2" onClick={() => setIsCartOpen(false)}>
+               <X size={24} />
+             </button>
+           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-4">

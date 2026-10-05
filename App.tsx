@@ -7,6 +7,8 @@ import FloorPlan from './pages/FloorPlan';
 import OrderEntry from './pages/OrderEntry';
 import KitchenDisplay from './pages/KitchenDisplay';
 import ManagerDashboard from './pages/ManagerDashboard';
+import AdminPage from './pages/AdminPage';
+import StockReporting from './pages/StockReporting';
 
 const AppContent: React.FC = () => {
   const { role, activeTableId, setActiveTableId } = useApp();
@@ -21,6 +23,24 @@ const AppContent: React.FC = () => {
   // Simple Router based on Role and Hash
   if (!role) {
     return <RoleSelection />;
+  }
+
+  // Stock & Reporting View (Dedicated for Stock role or accessible by all via #stock)
+  if (role === UserRole.STOCK || hash === '#stock') {
+    return (
+      <Layout>
+        <StockReporting />
+      </Layout>
+    );
+  }
+
+  // Admin View (Manager only)
+  if (role === UserRole.MANAGER && hash === '#admin') {
+    return (
+      <Layout>
+        <AdminPage />
+      </Layout>
+    );
   }
 
   // Kitchen Display View (Always forces this view if Chef)

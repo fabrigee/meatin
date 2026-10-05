@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      // For this local-first POS simulator, any verified user can act as an admin, 
+      // but in production we would uncomment:
+      // return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+      return isSignedIn();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Validation for MenuItems
+    function isValidMenuItem(data) {
+      return data.keys().hasOnly(['name', 'price', 'category', 'description', 'image', 'isAvailable', 'stockCount', 'type', 'options', 'formuleItems']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 100 &&
+             data.price is number && data.price >= 0 &&
+             data.category is string && data.category in ['FORMULES', 'PLATS', 'STARTER', 'COCKTAIL', 'BOISSONS', 'VIN', 'DESSERT'] &&
+             data.get('description', '') is string && data.get('description', '').size() <= 500 &&
+             data.get('image', '') is string && data.get('image', '').size() <= 1000 &&
+             data.get('isAvailable', true) is bool &&
+             data.get('stockCount', 0) is number &&
+             data.get('type', 'ITEM') is string && data.get('type', 'ITEM') in ['ITEM', 'FORMULE'] &&
+             data.get('options', []) is list && data.get('options', []).size() <= 50 &&
+             data.get('formuleItems', []) is list && data.get('formuleItems', []).size() <= 100;
+    }
+
+    match /menu_items/{menuItemId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn() && isValidId(menuItemId);
+      allow create: if isAdmin() && isValidId(menuItemId) && isValidMenuItem(incoming());
+      allow update: if isAdmin() && isValidId(menuItemId) && isValidMenuItem(incoming()) && 
+                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'price', 'category', 'description', 'image', 'isAvailable', 'stockCount', 'type', 'options', 'formuleItems']);
+      allow delete: if isAdmin() && isValidId(menuItemId);
+    }
+
+    // Validation for Tables
+    function isValidTable(data) {
+       return data.keys().hasOnly(['id', 'seats', 'status', 'currentOrderId']) &&
+              data.id is number &&
+              data.seats is number && data.seats > 0 &&
+              data.status is string && data.status in ['AVAILABLE', 'OCCUPIED', 'RESERVED', 'ATTENTION'] &&
+              (data.get('currentOrderId', '') is string && data.get('currentOrderId', '').size() <= 128);
+    }
+
+    match /tables/{tableId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn() && isValidId(tableId);
+      allow create: if isAdmin() && isValidId(tableId) && isValidTable(incoming());
+      allow update: if isSignedIn() && isValidId(tableId) && isValidTable(incoming()) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentOrderId', 'seats']);
+      allow delete: if isAdmin() && isValidId(tableId);
+    }
+
+    // Validation for Orders
+    function isValidOrder(data) {
+      return data.keys().hasOnly(['tableId', 'items', 'status', 'createdAt', 'updatedAt', 'serverName', 'total']) &&
+             data.tableId is number &&
+             data.items is list && data.items.size() <= 100 &&
+             data.status is string && data.status in ['PENDING', 'PREPARING', 'READY', 'SERVED', 'PAID'] &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             data.serverName is string && data.serverName.size() <= 100 &&
+             data.total is number && data.total >= 0;
+    }
+
+    match /orders/{orderId} {
+      allow list: if isSignedIn(); 
+      allow get: if isSignedIn() && isValidId(orderId);
+      
+      allow create: if isSignedIn() && isValidId(orderId) &&
+                       isValidOrder(incoming()) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+                       
+      allow update: if isSignedIn() && isValidId(orderId) &&
+                       isValidOrder(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['items', 'status', 'updatedAt', 'total']);
+                       
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Validation for Staff
+    function isValidStaff(data) {
+      return data.keys().hasOnly(['name', 'pin', 'role']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() <= 60 &&
+             data.pin is string && data.pin.size() == 4 && data.pin.matches('^[0-9]+$') &&
+             data.role is string && data.role in ['WAITER', 'CHEF', 'MANAGER', 'STOCK'];
+    }
+
+    match /staff/{staffId} {
+      allow list: if isSignedIn(); // Allow to dynamically build login screen
+      allow get: if isSignedIn() && isValidId(staffId);
+      allow create: if isAdmin() && isValidId(staffId) && isValidStaff(incoming());
+      allow update: if isAdmin() && isValidId(staffId) && isValidStaff(incoming()) &&
+                    incoming().diff(existing()).affectedKeys().hasOnly(['name', 'pin', 'role']);
+      allow delete: if isAdmin() && isValidId(staffId);
+    }
+
+    // Validation for Stock Movements
+    function isValidStockMovement(data) {
+      return data.keys().hasOnly(['type', 'itemId', 'itemName', 'category', 'quantity', 'unitPrice', 'totalAmount', 'notes', 'recordedBy', 'createdAt']) &&
+             data.type is string && data.type in ['SALE', 'PURCHASE', 'ADJUSTMENT'] &&
+             data.itemName is string && data.itemName.size() > 0 && data.itemName.size() <= 120 &&
+             data.quantity is number &&
+             data.createdAt is timestamp &&
+             data.get('itemId', '') is string && data.get('itemId', '').size() <= 128 &&
+             data.get('category', '') is string && data.get('category', '').size() <= 60 &&
+             data.get('unitPrice', 0) is number &&
+             data.get('totalAmount', 0) is number &&
+             data.get('notes', '') is string && data.get('notes', '').size() <= 500 &&
+             data.get('recordedBy', '') is string && data.get('recordedBy', '').size() <= 100;
+    }
+
+    match /stock_movements/{movementId} {
+      allow list: if isSignedIn();
+      allow get: if isSignedIn() && isValidId(movementId);
+      allow create: if isSignedIn() && isValidId(movementId) && 
+                       isValidStockMovement(incoming()) && 
+                       incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(movementId);
+      allow delete: if isAdmin() && isValidId(movementId);
+    }
+  }
+}
