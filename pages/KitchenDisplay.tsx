@@ -22,13 +22,13 @@ const KitchenDisplay: React.FC = () => {
   return (
     <div className="p-4 h-full bg-black overflow-y-auto">
       <div className="flex items-center justify-between mb-6">
-        <h2 className="text-3xl font-bold text-white flex items-center gap-3">
+        <h2 className="text-2xl sm:text-3xl font-bold text-white flex items-center gap-3">
           <Flame className="text-meat" />
-          KITCHEN DISPLAY
+          Écran Cuisine (KDS)
         </h2>
         <div className="flex gap-4">
-           <div className="bg-neutral-800 px-4 py-2 rounded-lg border border-neutral-700">
-             <span className="text-neutral-400 text-sm uppercase">Tickets</span>
+           <div className="bg-neutral-800 px-4 py-2 rounded-lg border border-neutral-700 text-right">
+             <span className="text-neutral-400 text-xs uppercase font-semibold">Commandes</span>
              <div className="text-xl font-bold font-mono">{activeOrders.length}</div>
            </div>
         </div>
@@ -44,12 +44,12 @@ const KitchenDisplay: React.FC = () => {
               {/* Ticket Header */}
               <div className={`p-3 flex justify-between items-center ${mins > 20 ? 'bg-red-900/50' : 'bg-neutral-800'}`}>
                 <div>
-                  <h3 className="text-2xl font-black">T-{order.tableId}</h3>
-                  <span className="text-xs text-neutral-400">#{order.id.slice(-4)} • {order.serverName}</span>
+                  <h3 className="text-xl sm:text-2xl font-black whitespace-nowrap">Table {order.tableId}</h3>
+                  <span className="text-xs text-neutral-400">#{order.id.slice(-4)} · {order.serverName === 'Server' ? 'Serveuse' : order.serverName}</span>
                 </div>
                 <div className="text-right">
                   <div className={`flex items-center gap-1 font-mono font-bold text-lg ${mins > 15 ? 'text-red-400 animate-pulse' : 'text-neutral-300'}`}>
-                    <Clock size={16} /> {mins}'
+                    <Clock size={16} /> {mins} min
                   </div>
                 </div>
               </div>
@@ -87,7 +87,7 @@ const KitchenDisplay: React.FC = () => {
                   onClick={() => updateOrderStatus(order.id, OrderStatus.READY)}
                   disabled={order.status === OrderStatus.READY}
                 >
-                  {order.status === OrderStatus.READY ? 'WAITING SERVICE' : 'MARK ALL READY'}
+                  {order.status === OrderStatus.READY ? 'Prêt à servir' : 'Tout marquer prêt'}
                 </HapticButton>
               </div>
             </div>
@@ -96,10 +96,10 @@ const KitchenDisplay: React.FC = () => {
       </div>
       
       {activeOrders.length === 0 && (
-         <div className="flex h-[60vh] flex-col items-center justify-center text-neutral-600">
+         <div className="flex h-[60vh] flex-col items-center justify-center text-neutral-500">
             <CheckCircle size={64} className="mb-4 opacity-20" />
-            <h3 className="text-xl font-medium">All caught up!</h3>
-            <p>No active orders in kitchen</p>
+            <h3 className="text-xl font-medium text-neutral-300">Aucune commande en attente</h3>
+            <p className="text-sm mt-1">Toutes les commandes de la salle ont été préparées</p>
          </div>
       )}
     </div>

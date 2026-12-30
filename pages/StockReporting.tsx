@@ -81,15 +81,32 @@ const StockReporting: React.FC = () => {
     return count;
   }, [stockEvents]);
 
-  // Find the most recent active event for the 10-minute undo banner
+  // Find the most recent active event for the 10-minute undo banner (excluding seed event)
   const mostRecentActiveEvent = useMemo(() => {
-    const active = stockEvents.filter(e => e.status !== 'CANCELLED');
+    const active = stockEvents.filter(e => e.status !== 'CANCELLED' && e.id !== 'init-opening-event');
     return active.length > 0 ? active[0] : null;
   }, [stockEvents]);
 
-  // Last count event
+  // Last real count event (excluding initial seed baseline)
   const lastCountEvent = useMemo(() => {
-    return stockEvents.find(e => e.status !== 'CANCELLED' && (e.type === 'COMPTAGE' || e.type === 'INVENTAIRE_OUVERTURE'));
+    return stockEvents.find(
+      e => e.status !== 'CANCELLED' &&
+           e.id !== 'init-opening-event' &&
+           (e.type === 'COMPTAGE' || e.type === 'INVENTAIRE_OUVERTURE')
+    );
+  }, [stockEvents]);
+
+  // Dynamic count of active key products
+  const keyProductsCount = useMemo(() => {
+    return stockProducts.filter(p => p.isKeyProduct && p.active).length;
+  }, [stockProducts]);
+
+  // Count how many drinks were automatically deducted via POS table orders today
+  const autoDeductedDrinksToday = useMemo(() => {
+    const todayStr = new Date().toISOString().split('T')[0];
+    return stockEvents
+      .filter(e => e.status !== 'CANCELLED' && e.type === 'VENTES_BAR' && e.device === 'Caisse Salle (Auto)' && e.serviceDate === todayStr)
+      .reduce((acc, e) => acc + e.lines.reduce((s, l) => s + l.baseQuantity, 0), 0);
   }, [stockEvents]);
 
   // Handle Arrivage Submit (F1)
@@ -191,7 +208,7 @@ const StockReporting: React.FC = () => {
         ticketPhotos: data.ticketPhotos,
         notes: data.notes
       });
-      addNotification("Ventes du bar enregistrées avec les photos !");
+      addNotification("Ventes comptoir enregistrées !");
       setActiveAction('HUB');
     } finally {
       setIsSubmitting(false);
@@ -218,7 +235,7 @@ const StockReporting: React.FC = () => {
   }, []);
 
   return (
-    <div className="flex flex-col h-screen w-full overflow-hidden bg-charcoal">
+    <div className="flex flex-col h-full w-full overflow-hidden bg-charcoal">
       {/* 10-Minute Undo Banner (F5) */}
       <UndoBanner
         lastEvent={mostRecentActiveEvent}
@@ -232,8 +249,8 @@ const StockReporting: React.FC = () => {
         {/* ================= VIEW 1: HUB D'ACCUEIL ÉPURÉ ================= */}
         {activeAction === 'HUB' && (
           <div className="flex flex-col h-full overflow-y-auto">
-            {/* Top Micro-Header (Only for dedicated stock clerk without top layout bar) */}
-            {!isManager && (
+            {/* Top Micro-Header (ONLY for standalone STOCK role where Layout top bar is hidden) */}
+            {role === UserRole.STOCK && (
               <header className="px-4 py-2.5 bg-neutral-900/90 border-b border-white/5 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-lg bg-meat/20 text-meat flex items-center justify-center font-bold text-xs">
@@ -241,26 +258,24 @@ const StockReporting: React.FC = () => {
                   </div>
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-xs text-white">{currentStaffName}</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
-                      Stock
+                    <span className="text-[10px] font-mono text-emerald-300 font-bold">
+                      · Stock
                     </span>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <div className={`flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono border ${
-                    isOffline
-                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
-                      : 'bg-green-500/10 border-green-500/30 text-green-400'
+                  <div className={`flex items-center gap-1 text-[11px] font-mono ${
+                    isOffline ? 'text-amber-300' : 'text-green-400'
                   }`}>
                     <span className={`w-1.5 h-1.5 rounded-full ${isOffline ? 'bg-amber-400' : 'bg-green-400 animate-pulse'}`} />
-                    <span>{isOffline ? 'Hors-ligne' : 'Synchro'}</span>
+                    <span>{isOffline ? 'Hors-ligne' : 'En ligne'}</span>
                   </div>
 
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="p-1 rounded-lg bg-white/5 hover:bg-white/10 text-neutral-400 hover:text-white transition-colors"
+                    className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-neutral-400 hover:text-white transition-colors"
                     title="Changer d'utilisateur / Quitter"
                   >
                     <LogOut size={15} />
@@ -270,20 +285,28 @@ const StockReporting: React.FC = () => {
             )}
 
             {/* Hub Center Content */}
-            <div className="max-w-md w-full mx-auto px-4 py-6 flex-1 flex flex-col justify-between">
+            <div className="max-w-md w-full mx-auto px-4 py-5 flex-1 flex flex-col justify-between">
               <div>
                 {/* Greeting & Date */}
-                <div className="mb-6">
+                <div className="mb-5">
                   <span className="text-xs text-neutral-400 font-mono block">
                     {todayFormatted}
                   </span>
                   <h1 className="text-xl font-black text-white tracking-tight mt-0.5">
                     Gestion du Stock
                   </h1>
-                  {lastCountEvent && (
-                    <p className="text-[11px] text-neutral-400 mt-1 flex items-center gap-1.5">
+                  {lastCountEvent ? (
+                    <p className="text-[11px] text-emerald-400 mt-1 flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      <span>Dernier inventaire validé</span>
+                      <span>
+                        Dernier inventaire validé par {lastCountEvent.author} à{' '}
+                        {new Date(lastCountEvent.timestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-neutral-400 mt-1 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      <span>Aucun inventaire pointé aujourd'hui</span>
                     </p>
                   )}
                 </div>
@@ -308,8 +331,8 @@ const StockReporting: React.FC = () => {
                           <span className="text-sm sm:text-base font-bold text-white group-hover:text-rose-300 transition-colors truncate">
                             1. Réception marchandises
                           </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/5 text-neutral-300 border border-white/10 font-semibold shrink-0">
-                            Casiers & kg
+                          <span className="text-[10px] font-mono text-neutral-400 shrink-0">
+                            · Casiers & kg
                           </span>
                         </div>
                         <p className="text-xs text-neutral-400 mt-0.5 truncate">
@@ -320,7 +343,7 @@ const StockReporting: React.FC = () => {
                     <ChevronRight size={18} className="text-neutral-500 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
                   </button>
 
-                  {/* Tile 2: Ventes du jour (Bar) */}
+                  {/* Tile 2: Ventes comptoir / Tickets papier */}
                   <button
                     type="button"
                     onClick={() => {
@@ -336,14 +359,13 @@ const StockReporting: React.FC = () => {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="text-sm sm:text-base font-bold text-white group-hover:text-purple-300 transition-colors truncate">
-                            2. Ventes du jour
-                          </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-semibold shrink-0">
-                            Tickets Z
+                            2. Ventes comptoir (Tickets papier)
                           </span>
                         </div>
                         <p className="text-xs text-neutral-400 mt-0.5 truncate">
-                          Saisie des boissons vendues & tickets
+                          {autoDeductedDrinksToday > 0
+                            ? `${autoDeductedDrinksToday} boisson(s) déjà déduite(s) via les tables encaissées`
+                            : 'Hors tables de salle (déduites automatiquement à l\'encaissement)'}
                         </p>
                       </div>
                     </div>
@@ -368,8 +390,8 @@ const StockReporting: React.FC = () => {
                           <span className="text-sm sm:text-base font-bold text-white group-hover:text-amber-300 transition-colors truncate">
                             3. Inventaire du jour
                           </span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold shrink-0">
-                            15 clés
+                          <span className="text-[10px] font-mono text-amber-300 font-semibold shrink-0">
+                            · {keyProductsCount} clés
                           </span>
                         </div>
                         <p className="text-xs text-neutral-400 mt-0.5 truncate">

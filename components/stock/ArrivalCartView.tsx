@@ -41,6 +41,7 @@ export const ArrivalCartView: React.FC<ArrivalCartViewProps> = ({
   const [showNumpad, setShowNumpad] = useState(false);
   const [numpadTarget, setNumpadTarget] = useState<'totalAmount' | { productId: string; field: 'packages' | 'loose' }>('totalAmount');
   const [notes, setNotes] = useState('');
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   // Filter products by location & search
   const filteredProducts = useMemo(() => {
@@ -79,6 +80,17 @@ export const ArrivalCartView: React.FC<ArrivalCartViewProps> = ({
 
     return lines;
   }, [cartQuantities, products]);
+
+  const hasUnsavedChanges = cartLines.length > 0 || (typeof totalAmountFCFA === 'number' && totalAmountFCFA > 0);
+
+  const handleBackRequest = () => {
+    if (!onBack) return;
+    if (hasUnsavedChanges) {
+      setShowLeaveConfirm(true);
+    } else {
+      onBack();
+    }
+  };
 
   const handlePackagesChange = (productId: string, val: number) => {
     setCartQuantities(prev => ({
@@ -127,26 +139,26 @@ export const ArrivalCartView: React.FC<ArrivalCartViewProps> = ({
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      {/* Location Selector Tabs */}
-      <div className="bg-charcoal-light/60 border-b border-white/5 p-2 sm:p-3 shrink-0">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+      {/* Location Selector Tabs & Search Bar (Stacked on mobile so categories are never cut off) */}
+      <div className="bg-charcoal-light/60 border-b border-white/5 p-2.5 sm:p-3 shrink-0 space-y-2">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 w-full md:w-auto">
             {onBack && (
               <button
                 type="button"
-                onClick={onBack}
+                onClick={handleBackRequest}
                 className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition-colors mr-1"
                 title="Retour à l'accueil"
               >
                 <ArrowLeft size={14} />
-                <span className="hidden sm:inline">Accueil</span>
+                <span>Accueil</span>
               </button>
             )}
             {STOCK_LOCATIONS.map(loc => (
               <button
                 key={loc}
                 onClick={() => setSelectedLocation(loc)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                   selectedLocation === loc
                     ? 'bg-meat text-white shadow-md shadow-meat/20'
                     : 'bg-white/5 text-neutral-400 hover:bg-white/10 hover:text-white'
@@ -157,11 +169,11 @@ export const ArrivalCartView: React.FC<ArrivalCartViewProps> = ({
             ))}
           </div>
 
-          <div className="relative w-48 sm:w-64 shrink-0">
-            <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-500" />
+          <div className="relative w-full md:w-60 shrink-0">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500" />
             <input
               type="text"
-              placeholder="Filtrer..."
+              placeholder="Filtrer un produit ou alias..."
               value={search}
               onChange={e => setSearch(e.target.value)}
               className="w-full bg-black/40 border border-white/10 rounded-xl pl-8 pr-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-meat"
@@ -362,6 +374,46 @@ export const ArrivalCartView: React.FC<ArrivalCartViewProps> = ({
           onConfirm={() => setShowNumpad(false)}
           onCancel={() => setShowNumpad(false)}
         />
+      )}
+
+      {/* Unsaved Reception Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-neutral-900 border border-amber-500/30 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-amber-500/20 text-amber-400 shrink-0">
+                <AlertCircle size={22} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-white">Réception non validée</h3>
+                <p className="text-xs text-neutral-300 mt-1">
+                  Vous avez saisi <strong>{cartLines.length} produit(s)</strong> qui n'ont pas encore été enregistrés. Si vous quittez cet écran, ces quantités seront perdues.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold"
+              >
+                Continuer la saisie
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  handleClearCart();
+                  if (onBack) onBack();
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold"
+              >
+                Quitter et perdre
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

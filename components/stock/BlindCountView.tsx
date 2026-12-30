@@ -42,6 +42,7 @@ export const BlindCountView: React.FC<BlindCountViewProps> = ({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showNumpad, setShowNumpad] = useState(false);
   const [numpadTarget, setNumpadTarget] = useState<{ productId: string; field: 'packages' | 'loose' } | null>(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -89,6 +90,15 @@ export const BlindCountView: React.FC<BlindCountViewProps> = ({
     }).length;
   }, [itemsToCount, countedValues]);
 
+  const handleBackRequest = () => {
+    if (!onBack) return;
+    if (filledCount > 0) {
+      setShowLeaveConfirm(true);
+    } else {
+      onBack();
+    }
+  };
+
   const handleSubmit = async () => {
     const lines = itemsToCount.map(p => {
       const val = countedValues[p.id] || { packages: 0, loose: 0 };
@@ -124,7 +134,7 @@ export const BlindCountView: React.FC<BlindCountViewProps> = ({
             {onBack && (
               <button
                 type="button"
-                onClick={onBack}
+                onClick={handleBackRequest}
                 className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition-colors mr-1"
                 title="Retour à l'accueil"
               >
@@ -226,7 +236,7 @@ export const BlindCountView: React.FC<BlindCountViewProps> = ({
 
       {/* Products list with Steppers */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
-        {itemsToCount.map((product, index) => {
+        {itemsToCount.map((product) => {
           const val = countedValues[product.id] || { packages: 0, loose: 0 };
           const factor = product.packageUnit?.factor || 1;
           const totalCounted = (val.packages * factor) + val.loose;
@@ -358,6 +368,37 @@ export const BlindCountView: React.FC<BlindCountViewProps> = ({
           onConfirm={() => setShowNumpad(false)}
           onCancel={() => setShowNumpad(false)}
         />
+      )}
+
+      {/* Unsaved Changes Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-charcoal border border-white/10 rounded-3xl p-6 max-w-sm w-full shadow-2xl">
+            <h3 className="text-lg font-bold text-white mb-2">Quitter sans valider l'inventaire ?</h3>
+            <p className="text-sm text-neutral-400 mb-6">
+              Vous avez pointé <strong className="text-white">{filledCount} produit(s)</strong>. Si vous quittez maintenant, ces saisies seront perdues.
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-sm transition-colors"
+              >
+                Continuer l'inventaire
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  if (onBack) onBack();
+                }}
+                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm transition-colors"
+              >
+                Abandonner
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

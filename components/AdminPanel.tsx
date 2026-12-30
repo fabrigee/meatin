@@ -21,6 +21,8 @@ const AdminPanel: React.FC = () => {
 
   // Staff State
   const [newStaff, setNewStaff] = useState<Partial<Staff>>({ role: UserRole.WAITER });
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ type: 'menu' | 'staff' | 'table'; id: string; label: string } | null>(null);
 
   const openEditor = (type: 'ITEM' | 'FORMULE') => {
     setNewMenu({ category: type === 'FORMULE' ? 'FORMULES' : 'PLATS', price: 0, isAvailable: true, options: [], formuleItems: [], type, image: '' });
@@ -57,7 +59,7 @@ const AdminPanel: React.FC = () => {
         price: Number(newMenu.price),
         category: newMenu.category,
         description: newMenu.description || '',
-        image: newMenu.image || `https://picsum.photos/seed/${newMenu.name}/400`,
+        image: newMenu.image || `https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=500&q=80`,
         isAvailable: true,
         stockCount: 100,
         type: newMenu.type,
@@ -69,7 +71,11 @@ const AdminPanel: React.FC = () => {
   };
 
   const handleAddStaff = async () => {
-    if (!newStaff.name || !newStaff.pin || newStaff.pin.length !== 4) return alert("PIN doit avoir 4 chiffres");
+    if (!newStaff.name || !newStaff.pin || newStaff.pin.length !== 4) {
+      setStaffError("Veuillez saisir un nom et un code PIN à 4 chiffres.");
+      return;
+    }
+    setStaffError(null);
     const id = "staff-" + Date.now().toString();
     try {
       await setDoc(doc(db, 'staff', id), {
@@ -81,15 +87,20 @@ const AdminPanel: React.FC = () => {
     } catch (e) { console.error(e); }
   };
 
-  const handleDeleteMenu = async (id: string) => {
-    if(confirm("Supprimer cet article ?")) {
-      await deleteDoc(doc(db, 'menu_items', id));
-    }
-  };
-
-  const handleDeleteStaff = async (id: string) => {
-    if(confirm("Retirer cet employé ?")) {
-      await deleteDoc(doc(db, 'staff', id));
+  const confirmDeleteAction = async () => {
+    if (!pendingDelete) return;
+    try {
+      if (pendingDelete.type === 'menu') {
+        await deleteDoc(doc(db, 'menu_items', pendingDelete.id));
+      } else if (pendingDelete.type === 'staff') {
+        await deleteDoc(doc(db, 'staff', pendingDelete.id));
+      } else if (pendingDelete.type === 'table') {
+        await deleteDoc(doc(db, 'tables', pendingDelete.id));
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setPendingDelete(null);
     }
   };
 
@@ -106,15 +117,25 @@ const AdminPanel: React.FC = () => {
     } catch (e) { console.error(e); }
   };
 
-  const handleDeleteTable = async (id: number) => {
-    if(confirm(`Supprimer la table ${id} ?`)) {
-      await deleteDoc(doc(db, 'tables', String(id)));
-    }
-  };
-
   return (
     <div className="flex flex-col md:flex-row h-full gap-4 md:gap-6 relative">
-      {/* Desktop Sidebar / Mobile Bottom Tab Bar */}
+      {/* Mobile Top Segmented Tab Bar */}
+      <div className="md:hidden flex gap-1.5 overflow-x-auto scrollbar-none bg-white/5 p-1.5 rounded-xl border border-white/10 shrink-0">
+        <button onClick={() => setActiveTab('plats')} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${activeTab === 'plats' ? 'bg-meat text-white' : 'text-neutral-400 hover:text-white'}`}>
+          <Utensils size={14} /> <span>Plats & Boissons</span>
+        </button>
+        <button onClick={() => setActiveTab('formules')} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${activeTab === 'formules' ? 'bg-meat text-white' : 'text-neutral-400 hover:text-white'}`}>
+          <Layers size={14} /> <span>Formules</span>
+        </button>
+        <button onClick={() => setActiveTab('staff')} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${activeTab === 'staff' ? 'bg-blue-500 text-white' : 'text-neutral-400 hover:text-white'}`}>
+          <Users size={14} /> <span>Personnel</span>
+        </button>
+        <button onClick={() => setActiveTab('tables')} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${activeTab === 'tables' ? 'bg-amber-500 text-white' : 'text-neutral-400 hover:text-white'}`}>
+          <LayoutGrid size={14} /> <span>Salle</span>
+        </button>
+      </div>
+
+      {/* Desktop Sidebar */}
       <GlassCard className="hidden md:flex w-64 shrink-0 flex-col p-4 gap-2 h-max">
         <h3 className="text-xs font-bold text-neutral-500 uppercase tracking-wider mb-2 px-2">Menu</h3>
         <button onClick={() => setActiveTab('plats')} className={`flex items-center justify-start gap-2 p-3 rounded-lg transition-colors ${activeTab === 'plats' ? 'bg-meat text-white font-bold' : 'text-neutral-400 hover:bg-white/5 hover:text-white'}`}>
@@ -145,8 +166,8 @@ const AdminPanel: React.FC = () => {
                   <h3 className="font-bold text-lg">Plats et Boissons</h3>
                   <p className="text-xs text-neutral-400">Gérez votre carte. Ajoutez des options (garnitures, cuisson) pour vos plats.</p>
                 </div>
-                <button onClick={() => openEditor('ITEM')} className="hidden md:flex w-full sm:w-auto justify-center bg-white text-black px-4 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-neutral-200">
-                  <Plus size={18} /> Ajouter un Item
+                <button onClick={() => openEditor('ITEM')} className="flex w-full sm:w-auto justify-center bg-white text-black px-4 py-2 rounded-lg font-bold items-center gap-2 hover:bg-neutral-200">
+                  <Plus size={18} /> Ajouter un article
                 </button>
              </div>
 
@@ -168,7 +189,7 @@ const AdminPanel: React.FC = () => {
                         <p className="text-xs text-neutral-400 mt-2">Options: {item.options.join(', ')}</p>
                       )}
                       <div className="mt-auto pt-4 flex justify-end">
-                        <button onClick={() => handleDeleteMenu(item.id)} className="text-neutral-500 hover:text-red-500 p-2 rounded-lg hover:bg-red-500/10">
+                        <button onClick={() => setPendingDelete({ type: 'menu', id: item.id, label: item.name })} className="text-neutral-500 hover:text-red-500 p-2 rounded-lg hover:bg-red-500/10">
                           <Trash2 size={16} />
                         </button>
                       </div>
@@ -186,7 +207,7 @@ const AdminPanel: React.FC = () => {
                   <h3 className="font-bold text-lg">Formules et Menus</h3>
                   <p className="text-xs text-neutral-400">Créez des combos. Précisez la composition du menu.</p>
                 </div>
-                <button onClick={() => openEditor('FORMULE')} className="hidden md:flex w-full sm:w-auto justify-center bg-meat text-white px-4 py-2 rounded-lg font-bold flex items-center gap-2 hover:bg-meat-light">
+                <button onClick={() => openEditor('FORMULE')} className="flex w-full sm:w-auto justify-center bg-meat text-white px-4 py-2 rounded-lg font-bold items-center gap-2 hover:bg-meat-light">
                   <Plus size={18} /> Créer Formule
                 </button>
              </div>
@@ -214,7 +235,7 @@ const AdminPanel: React.FC = () => {
                       </div>
                     </div>
                     <div className="flex flex-col justify-between items-end">
-                        <button onClick={() => handleDeleteMenu(item.id)} className="text-neutral-500 hover:text-red-500 p-2 rounded-lg hover:bg-red-500/10">
+                        <button onClick={() => setPendingDelete({ type: 'menu', id: item.id, label: item.name })} className="text-neutral-500 hover:text-red-500 p-2 rounded-lg hover:bg-red-500/10">
                           <Trash2 size={16} />
                         </button>
                     </div>
@@ -228,40 +249,46 @@ const AdminPanel: React.FC = () => {
         {/* Staff Tab */}
         {activeTab === 'staff' && (
           <div className="space-y-6 pr-2 md:pr-4 pb-4 animate-fade-in">
-             <GlassCard className="p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
-               <div>
-                 <label className="text-xs text-neutral-400">Nom</label>
-                 <input 
-                   value={newStaff.name || ''} 
-                   onChange={e => setNewStaff({...newStaff, name: e.target.value})} 
-                   className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white outline-none" 
-                   placeholder="Ex: Paul" 
-                 />
+             <GlassCard className="p-4 space-y-3">
+               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
+                 <div>
+                   <label className="text-xs text-neutral-400">Nom</label>
+                   <input 
+                     value={newStaff.name || ''} 
+                     onChange={e => setNewStaff({...newStaff, name: e.target.value})} 
+                     className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white outline-none" 
+                     placeholder="Ex: Paul" 
+                   />
+                 </div>
+                 <div>
+                   <label className="text-xs text-neutral-400">PIN (4 chiffres)</label>
+                   <input 
+                     maxLength={4}
+                     value={newStaff.pin || ''} 
+                     onChange={e => setNewStaff({...newStaff, pin: e.target.value.replace(/[^0-9]/g, '')})} 
+                     className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white outline-none tracking-widest text-center" 
+                   />
+                 </div>
+                 <div>
+                   <label className="text-xs text-neutral-400">Rôle</label>
+                   <select 
+                      value={newStaff.role}
+                      onChange={e => setNewStaff({...newStaff, role: e.target.value as UserRole})}
+                      className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white outline-none"
+                   >
+                     <option value={UserRole.WAITER}>Serveur(se)</option>
+                     <option value={UserRole.CHEF}>Chef(fe)</option>
+                     <option value={UserRole.STOCK}>Stock</option>
+                     <option value={UserRole.MANAGER}>Manager</option>
+                   </select>
+                 </div>
+                 <button onClick={handleAddStaff} className="bg-blue-500 text-white font-bold p-2 rounded-lg flex justify-center items-center gap-2 hover:bg-blue-400">
+                   <Plus size={18} /> Ajouter 
+                 </button>
                </div>
-               <div>
-                 <label className="text-xs text-neutral-400">PIN (4 numéros)</label>
-                 <input 
-                   maxLength={4}
-                   value={newStaff.pin || ''} 
-                   onChange={e => setNewStaff({...newStaff, pin: e.target.value.replace(/[^0-9]/g, '')})} 
-                   className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white outline-none tracking-widest text-center" 
-                 />
-               </div>
-               <div>
-                 <label className="text-xs text-neutral-400">Rôle</label>
-                 <select 
-                    value={newStaff.role}
-                    onChange={e => setNewStaff({...newStaff, role: e.target.value as any})}
-                    className="w-full bg-black/40 border border-white/10 rounded-lg p-2 text-white outline-none"
-                 >
-                   <option value={UserRole.WAITER}>Serveur(se)</option>
-                   <option value={UserRole.CHEF}>Chef(fe)</option>
-                   <option value={UserRole.MANAGER}>Manager</option>
-                 </select>
-               </div>
-               <button onClick={handleAddStaff} className="bg-blue-500 text-white font-bold p-2 rounded-lg flex justify-center items-center gap-2 hover:bg-blue-400">
-                 <Plus size={18} /> Ajouter 
-               </button>
+               {staffError && (
+                 <p className="text-xs text-red-400 font-medium">{staffError}</p>
+               )}
              </GlassCard>
 
              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -273,7 +300,7 @@ const AdminPanel: React.FC = () => {
                    </div>
                    <div className="flex items-center gap-4">
                      <span className="font-mono bg-black/50 px-2 py-1 rounded text-red-400 text-sm">{staff.pin}</span>
-                     <button onClick={() => handleDeleteStaff(staff.id)} className="text-neutral-500 hover:text-red-500">
+                     <button onClick={() => setPendingDelete({ type: 'staff', id: staff.id, label: staff.name })} className="text-neutral-500 hover:text-red-500">
                        <Trash2 size={16} />
                      </button>
                    </div>
@@ -289,9 +316,9 @@ const AdminPanel: React.FC = () => {
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center bg-white/5 p-4 rounded-xl border border-white/5 gap-4">
                <div>
                  <h3 className="font-bold text-lg">Plan de Salle</h3>
-                 <p className="text-xs text-neutral-400">Ajoutez des tables ou retirez les.</p>
+                 <p className="text-xs text-neutral-400">Ajoutez des tables ou retirez-les.</p>
                </div>
-               <button onClick={handleAddTable} className="hidden md:flex w-full sm:w-auto justify-center bg-amber-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-amber-400 items-center gap-2">
+               <button onClick={handleAddTable} className="flex w-full sm:w-auto justify-center bg-amber-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-amber-400 items-center gap-2">
                  <Plus size={18} /> Nouvelle Table
                </button>
              </div>
@@ -299,12 +326,12 @@ const AdminPanel: React.FC = () => {
              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-3 md:gap-4">
                {tables.map(table => (
                   <div key={table.id} className="bg-white/5 border border-white/5 p-3 md:p-4 rounded-xl flex flex-col items-center gap-2 relative group">
-                    <div className="w-10 h-10 md:w-12 md:h-12 bg-neutral-800 rounded-full flex items-center justify-center border-2 border-neutral-600">
-                      <span className="font-bold cursor-default text-sm md:text-base">{table.id}</span>
+                    <div className="w-12 h-12 bg-neutral-800 rounded-full flex items-center justify-center border-2 border-neutral-600">
+                      <span className="font-bold cursor-default text-xs whitespace-nowrap">Table {table.id}</span>
                     </div>
                     <span className="text-[10px] md:text-xs text-neutral-500 text-center">{table.seats} places</span>
                     <button 
-                      onClick={() => handleDeleteTable(table.id)}
+                      onClick={() => setPendingDelete({ type: 'table', id: String(table.id), label: `Table ${table.id}` })}
                       className="absolute -top-2 -right-2 bg-red-500 text-white p-1.5 rounded-full md:opacity-0 group-hover:opacity-100 transition-opacity shadow-lg"
                     >
                       <Trash2 size={12} />
@@ -353,7 +380,7 @@ const AdminPanel: React.FC = () => {
                 </div>
                 {newMenu.image ? (
                   <div className="mt-2 h-32 w-full rounded-lg overflow-hidden border border-white/10">
-                    <img src={newMenu.image} className="w-full h-full object-cover" referrerPolicy="no-referrer" alt="Preview"/>
+                    <img src={newMenu.image} className="w-full h-full object-cover" referrerPolicy="no-referrer" alt="Aperçu"/>
                   </div>
                 ) : (
                   <div className="mt-2 h-32 w-full rounded-lg border border-dashed border-white/20 flex flex-col items-center justify-center text-neutral-500">
@@ -386,7 +413,7 @@ const AdminPanel: React.FC = () => {
                    <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider mb-2 block">Catégorie</label>
                    <select 
                       value={newMenu.category}
-                      onChange={e => setNewMenu({...newMenu, category: e.target.value as any})}
+                      onChange={e => setNewMenu({...newMenu, category: e.target.value as MenuItem['category']})}
                       className="w-full bg-black/40 border border-white/10 rounded-lg p-3 text-white outline-none focus:bg-charcoal"
                    >
                      {newMenu.type === 'FORMULE' ? (
@@ -427,7 +454,7 @@ const AdminPanel: React.FC = () => {
                        onChange={e => setOptionInput(e.target.value)}
                        onKeyDown={e => e.key === 'Enter' && handleAddOption()}
                        className="flex-1 bg-black/40 border border-white/10 rounded-lg p-2 text-sm text-white outline-none" 
-                       placeholder="Ex: Sauce Poivre, ou A point" 
+                       placeholder="Ex: Sauce Poivre, ou À point" 
                      />
                      <button onClick={handleAddOption} className="bg-white/10 hover:bg-white/20 p-2 text-white rounded-lg"><Plus size={18}/></button>
                   </div>
@@ -478,52 +505,33 @@ const AdminPanel: React.FC = () => {
         </>
       )}
 
-      {/* Mobile Bottom Navigation */}
-      <div className="md:hidden fixed bottom-0 left-0 w-full bg-charcoal/90 backdrop-blur-xl border-t border-white/10 z-30 pb-safe pb-[env(safe-area-inset-bottom)]">
-        <div className="flex justify-around items-center h-16">
-          <button onClick={() => setActiveTab('plats')} className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === 'plats' ? 'text-meat' : 'text-neutral-500 hover:text-white'}`}>
-             <Utensils size={20} strokeWidth={activeTab === 'plats' ? 2.5 : 2} />
-             <span className="text-[10px] font-medium">Plats</span>
-          </button>
-          <button onClick={() => setActiveTab('formules')} className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === 'formules' ? 'text-meat' : 'text-neutral-500 hover:text-white'}`}>
-             <Layers size={20} strokeWidth={activeTab === 'formules' ? 2.5 : 2} />
-             <span className="text-[10px] font-medium">Formules</span>
-          </button>
-          
-          <button onClick={() => setActiveTab('staff')} className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === 'staff' ? 'text-blue-500' : 'text-neutral-500 hover:text-white'}`}>
-             <Users size={20} strokeWidth={activeTab === 'staff' ? 2.5 : 2} />
-             <span className="text-[10px] font-medium">Equipe</span>
-          </button>
-          <button onClick={() => setActiveTab('tables')} className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${activeTab === 'tables' ? 'text-amber-500' : 'text-neutral-500 hover:text-white'}`}>
-             <LayoutGrid size={20} strokeWidth={activeTab === 'tables' ? 2.5 : 2} />
-             <span className="text-[10px] font-medium">Salle</span>
-          </button>
+      {/* Delete Confirmation Modal */}
+      {pendingDelete && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-charcoal border border-white/10 rounded-2xl p-6 max-w-sm w-full shadow-2xl">
+            <h3 className="text-lg font-bold text-white mb-2">Confirmer la suppression</h3>
+            <p className="text-sm text-neutral-400 mb-6">
+              Voulez-vous vraiment supprimer <strong className="text-white">{pendingDelete.label}</strong> ?
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-sm"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteAction}
+                className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm"
+              >
+                Supprimer
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-
-      {/* Mobile Floating Action Button (FAB) */}
-      <button 
-        className={`md:hidden fixed bottom-20 right-4 w-14 h-14 rounded-full shadow-lg flex items-center justify-center z-30 active:scale-95 transition-transform ${
-          activeTab === 'staff' ? 'bg-blue-500 text-white' : 
-          activeTab === 'tables' ? 'bg-amber-500 text-white' : 
-          'bg-meat text-white'
-        }`}
-        onClick={() => {
-          if (activeTab === 'plats') {
-            setNewMenu({ ...initialMenuState, type: 'ITEM' });
-            setIsEditorOpen(true);
-          } else if (activeTab === 'formules') {
-            setNewMenu({ ...initialMenuState, type: 'FORMULE' });
-            setIsEditorOpen(true);
-          } else if (activeTab === 'staff') {
-            // Logic to add staff would go here if there was a separate screen/modal
-          } else if (activeTab === 'tables') {
-            // Logic to add a table
-          }
-        }}
-      >
-        <Plus size={24} />
-      </button>
+      )}
 
     </div>
   );

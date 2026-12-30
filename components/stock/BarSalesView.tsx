@@ -39,6 +39,7 @@ export const BarSalesView: React.FC<BarSalesViewProps> = ({
 
   const [showNumpad, setShowNumpad] = useState(false);
   const [numpadProductId, setNumpadProductId] = useState<string | null>(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
 
   // Filtered drinks
   const filteredDrinks = useMemo(() => {
@@ -71,6 +72,15 @@ export const BarSalesView: React.FC<BarSalesViewProps> = ({
   const selectedCount = useMemo(() => {
     return Object.values(soldQuantities).filter(q => (q || 0) > 0).length;
   }, [soldQuantities]);
+
+  const handleBackRequest = () => {
+    if (!onBack) return;
+    if (totalSoldDrinks > 0 || photos.length > 0) {
+      setShowLeaveConfirm(true);
+    } else {
+      onBack();
+    }
+  };
 
   const handleSubmit = async () => {
     const lines = Object.entries(soldQuantities)
@@ -108,7 +118,7 @@ export const BarSalesView: React.FC<BarSalesViewProps> = ({
             {onBack && (
               <button
                 type="button"
-                onClick={onBack}
+                onClick={handleBackRequest}
                 className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center gap-1 shrink-0 transition-colors mr-1"
                 title="Retour à l'accueil"
               >
@@ -120,9 +130,9 @@ export const BarSalesView: React.FC<BarSalesViewProps> = ({
               <Beer size={18} />
             </span>
             <div>
-              <h2 className="text-sm font-bold text-white">Ventes du bar (Tickets)</h2>
+              <h2 className="text-sm font-bold text-white">Ventes comptoir / Tickets papier</h2>
               <p className="text-xs text-neutral-400">
-                Recopiez les boissons vendues depuis les tickets manuscrits
+                Hors commandes de table (les boissons encaissées en salle sont déjà déduites automatiquement)
               </p>
             </div>
           </div>
@@ -288,6 +298,37 @@ export const BarSalesView: React.FC<BarSalesViewProps> = ({
           onConfirm={() => setShowNumpad(false)}
           onCancel={() => setShowNumpad(false)}
         />
+      )}
+
+      {/* Unsaved Changes Confirmation Modal */}
+      {showLeaveConfirm && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-charcoal border border-white/10 rounded-3xl p-6 max-w-sm w-full shadow-2xl">
+            <h3 className="text-lg font-bold text-white mb-2">Quitter sans valider ?</h3>
+            <p className="text-sm text-neutral-400 mb-6">
+              Vous avez saisi <strong className="text-white">{totalSoldDrinks} boisson(s)</strong> non enregistrée(s). Si vous quittez maintenant, ces saisies seront perdues.
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(false)}
+                className="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-sm transition-colors"
+              >
+                Continuer la saisie
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowLeaveConfirm(false);
+                  if (onBack) onBack();
+                }}
+                className="flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-sm transition-colors"
+              >
+                Abandonner
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

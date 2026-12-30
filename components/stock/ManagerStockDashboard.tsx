@@ -28,7 +28,6 @@ import {
   Users, 
   History, 
   Layers, 
-  DollarSign, 
   Check, 
   X, 
   Eye, 

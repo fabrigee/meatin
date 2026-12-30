@@ -70,7 +70,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [stockProducts, setStockProducts] = useState<StockProduct[]>(() => {
     try {
       const saved = localStorage.getItem('restaurant_stock_products');
-      if (saved) return JSON.parse(saved);
+      if (saved) {
+        const parsed: StockProduct[] = JSON.parse(saved);
+        // Ensure default catalog items stay in sync with INITIAL_STOCK_PRODUCTS (15 key products)
+        const initialMap = new Map(INITIAL_STOCK_PRODUCTS.map(p => [p.id, p]));
+        return parsed.map(p => {
+          const ref = initialMap.get(p.id);
+          return ref ? { ...p, isKeyProduct: ref.isKeyProduct } : p;
+        });
+      }
     } catch (e) {
       console.warn("Could not read local stock products", e);
     }
@@ -157,13 +165,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!currentUser) return;
 
-    // Listen to menu items
+    // Listen to menu items and repair any outdated image URLs
     const unsubMenu = onSnapshot(collection(db, 'menu_items'), (snapshot) => {
       const dbMenu = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as MenuItem));
       if (dbMenu.length === 0) {
         seedMenu();
       } else {
-        setMenuItems(dbMenu);
+        const canonicalMap = new Map(MENU_ITEMS.map(m => [m.id, m]));
+        const repairedMenu = dbMenu.map(item => {
+          const canonical = canonicalMap.get(item.id);
+          if (canonical && item.image !== canonical.image && (!item.image || item.image.includes('w=300'))) {
+            // Update outdated default image in Firestore silently
+            updateDoc(doc(db, 'menu_items', item.id), { image: canonical.image }).catch(() => {});
+            return { ...item, image: canonical.image };
+          }
+          return item;
+        });
+        setMenuItems(repairedMenu);
       }
     });
 
@@ -192,8 +210,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
          return {
            ...data,
            id: doc.id,
-           createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : data.createdAt,
-           updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : data.updatedAt,
+           createdAt: data.createdAt?.toMillis ? data.createdAt.toMillis() : (typeof data.createdAt === 'number' ? data.createdAt : Date.now()),
+           updatedAt: data.updatedAt?.toMillis ? data.updatedAt.toMillis() : (typeof data.updatedAt === 'number' ? data.updatedAt : Date.now()),
          } as Order;
       });
       setOrders(dbOrders);
@@ -237,6 +255,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubStock();
     };
   }, [currentUser]);
+
+  // Self-heal orphan occupied tables (e.g. T1 marked OCCUPIED without an active non-empty order)
+  useEffect(() => {
+    if (tables.length === 0) return;
+    tables.forEach(t => {
+      if (t.status !== TableStatus.AVAILABLE) {
+        const hasValidActiveOrder = orders.some(
+          o => o.tableId === t.id && o.status !== OrderStatus.PAID && o.total > 0 && o.items && o.items.length > 0
+        );
+        if (!hasValidActiveOrder) {
+          setTables(prev => prev.map(tbl => tbl.id === t.id ? { ...tbl, status: TableStatus.AVAILABLE, currentOrderId: '' } : tbl));
+          updateDoc(doc(db, 'tables', String(t.id)), {
+            status: TableStatus.AVAILABLE,
+            currentOrderId: ''
+          }).catch(() => {});
+        }
+      }
+    });
+  }, [tables, orders]);
 
   const seedTables = async () => {
     const batch = writeBatch(db);
@@ -301,8 +338,56 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const createOrder = async (tableId: number, items: OrderItem[]) => {
+    const addedTotal = items.reduce((sum, item) => sum + (item.menuItem.price * item.quantity), 0);
+    if (addedTotal <= 0 || items.length === 0) return;
+
+    const existingOrder = orders.find(o => o.tableId === tableId && o.status !== OrderStatus.PAID);
+
+    if (existingOrder) {
+      // Merge items into existing active order for this table
+      const mergedItems = [...existingOrder.items];
+      items.forEach(newItem => {
+        const existingIdx = mergedItems.findIndex(
+          i => i.menuItem.id === newItem.menuItem.id && i.status === OrderStatus.PENDING
+        );
+        if (existingIdx >= 0) {
+          mergedItems[existingIdx] = {
+            ...mergedItems[existingIdx],
+            quantity: mergedItems[existingIdx].quantity + newItem.quantity
+          };
+        } else {
+          mergedItems.push(newItem);
+        }
+      });
+
+      const newTotal = mergedItems.reduce((sum, item) => sum + (item.menuItem.price * item.quantity), 0);
+
+      // Optimistic local update
+      setOrders(prev => prev.map(o => o.id === existingOrder.id ? {
+        ...o,
+        items: mergedItems,
+        total: newTotal,
+        status: OrderStatus.PENDING,
+        updatedAt: Date.now()
+      } : o));
+
+      try {
+        await updateDoc(doc(db, 'orders', existingOrder.id), {
+          items: mergedItems,
+          total: newTotal,
+          status: OrderStatus.PENDING,
+          updatedAt: serverTimestamp()
+        });
+        addNotification(`Supplément envoyé · Table ${tableId}`);
+      } catch (e) {
+        console.error(e);
+        addNotification(`Supplément enregistré localement · Table ${tableId}`);
+      }
+      return;
+    }
+
     const orderId = String(Date.now());
-    const total = items.reduce((sum, item) => sum + (item.menuItem.price * item.quantity), 0);
+    const serverLabel = currentStaffName || 'Serveuse';
     
     const newOrder = {
       tableId,
@@ -310,9 +395,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: OrderStatus.PENDING,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-      serverName: currentUser?.email || 'Server',
-      total
+      serverName: serverLabel,
+      total: addedTotal
     };
+
+    // Optimistic local state update
+    setOrders(prev => [
+      ...prev,
+      {
+        ...newOrder,
+        id: orderId,
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      }
+    ]);
+    setTables(prev => prev.map(t => t.id === tableId ? {
+      ...t,
+      status: TableStatus.OCCUPIED,
+      currentOrderId: orderId
+    } : t));
 
     const batch = writeBatch(db);
     batch.set(doc(db, 'orders', orderId), newOrder);
@@ -323,14 +424,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
        await batch.commit();
-       addNotification(`Commande envoyée - Table ${tableId}`);
+       addNotification(`Commande envoyée · Table ${tableId}`);
     } catch (e) {
        console.error(e);
-       addNotification(`Erreur d'envoi.`);
+       addNotification(`Commande enregistrée · Table ${tableId}`);
     }
   };
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus) => {
+    setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status, updatedAt: Date.now() } : o));
     try {
       await updateDoc(doc(db, 'orders', orderId), { 
         status,
@@ -352,6 +454,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
      const allReady = updatedItems.every(i => i.status === OrderStatus.READY || i.status === OrderStatus.SERVED);
      const newOrderStatus = allReady ? OrderStatus.READY : order.status;
 
+     setOrders(prev => prev.map(o => o.id === orderId ? {
+       ...o,
+       items: updatedItems,
+       status: newOrderStatus,
+       updatedAt: Date.now()
+     } : o));
+
      try {
        // Workaround: We must push the whole items array
        await updateDoc(doc(db, 'orders', orderId), {
@@ -364,25 +473,110 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
      }
   };
 
-  const closeOrder = async (orderId: string) => {
-    const order = orders.find(o => o.id === orderId);
-    if (!order) return;
+  // Map POS menu item to StockProduct for automatic stock deduction on payment
+  const mapMenuItemToStockProduct = useCallback((menuItem: MenuItem): StockProduct | undefined => {
+    const idMap: Record<string, string> = {
+      'd1': 'prod-bar-1', // Bière BB/SNB (GM) -> Bière BB Lomé (GM)
+      'd2': 'prod-bar-4', // Bière Importée -> Castel Beer (GM)
+      'd3': 'prod-bar-5', // Guiness (GM) -> Guinness Stout (GM)
+      'd4': 'prod-bar-9', // Sucrerie BB/SNB -> Coca-Cola (Verre)
+      'd5': 'prod-bar-12', // Eau Minérale -> Eau Minérale Eau-Vive 1.5L
+      'd6': 'prod-bar-13', // Red Bull -> Red Bull Canette
+      'w1': 'prod-bar-14', // Verre de Vin -> Vin Rouge Bouteille
+      'w2': 'prod-bar-14', // Carafe de Vin -> Vin Rouge Bouteille
+      'w3': 'prod-bar-14', // Bouteille Vin Rouge -> Vin Rouge Bouteille
+      'm1': 'prod-cong-3', // Choukouya Mouton -> Viande de Mouton découpée
+      'm2': 'prod-cong-4', // Choukouya Chèvre -> Viande de Chèvre découpée
+      'm3': 'prod-cong-3', // Dibi de Mouton -> Viande de Mouton découpée
+      'm4': 'prod-cong-6', // Canard Entier -> Canard entier
+      'm6': 'prod-cong-5', // Caille -> Cailles fraîches/congelées
+    };
+    const mappedId = idMap[menuItem.id];
+    if (mappedId) {
+      return stockProducts.find(p => p.id === mappedId);
+    }
+    const lowerName = menuItem.name.toLowerCase();
+    return stockProducts.find(
+      p => p.name.toLowerCase().includes(lowerName) ||
+           p.aliases.some(a => lowerName.includes(a.toLowerCase()))
+    );
+  }, [stockProducts]);
 
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'orders', orderId), {
-      status: OrderStatus.PAID,
-      updatedAt: serverTimestamp()
+  const closeOrder = async (orderId: string) => {
+    const targetOrder = orders.find(o => o.id === orderId);
+    if (!targetOrder) return;
+
+    const tableId = targetOrder.tableId;
+    const unpaidTableOrders = orders.filter(o => o.tableId === tableId && o.status !== OrderStatus.PAID);
+
+    // 1. Optimistic UI update so table frees immediately
+    setOrders(prev => prev.map(o => o.tableId === tableId && o.status !== OrderStatus.PAID
+      ? { ...o, status: OrderStatus.PAID, updatedAt: Date.now() }
+      : o
+    ));
+    setTables(prev => prev.map(t => t.id === tableId
+      ? { ...t, status: TableStatus.AVAILABLE, currentOrderId: '' }
+      : t
+    ));
+
+    // 2. Automatically deduct sold drinks & items from Stock Engine (prevents double entry!)
+    const stockLinesMap = new Map<string, { product: StockProduct; qty: number }>();
+    unpaidTableOrders.forEach(ord => {
+      ord.items.forEach(orderItem => {
+        const matchedProd = mapMenuItemToStockProduct(orderItem.menuItem);
+        if (matchedProd) {
+          const prev = stockLinesMap.get(matchedProd.id);
+          stockLinesMap.set(matchedProd.id, {
+            product: matchedProd,
+            qty: (prev ? prev.qty : 0) + orderItem.quantity
+          });
+        }
+      });
     });
-    batch.update(doc(db, 'tables', String(order.tableId)), {
+
+    if (stockLinesMap.size > 0) {
+      const autoLines = Array.from(stockLinesMap.values()).map(({ product, qty }) => ({
+        productId: product.id,
+        productName: product.name,
+        location: product.location,
+        baseQuantity: qty
+      }));
+
+      const autoEvent: StockEvent = {
+        id: `evt-pos-${Date.now()}`,
+        type: 'VENTES_BAR',
+        author: currentStaffName || 'Caisse Salle',
+        device: 'Caisse Salle (Auto)',
+        timestamp: Date.now(),
+        status: 'ACTIVE',
+        serviceDate: new Date().toISOString().split('T')[0],
+        lines: autoLines,
+        notes: `Sortie automatique caisse · Table ${tableId}`
+      };
+
+      setStockEvents(prev => [autoEvent, ...prev]);
+      setDoc(doc(db, 'stock_events', autoEvent.id), autoEvent).catch(() => {});
+    }
+
+    // 3. Persist order & table closure to Firestore
+    const batch = writeBatch(db);
+    unpaidTableOrders.forEach(ord => {
+      batch.update(doc(db, 'orders', ord.id), {
+        status: OrderStatus.PAID,
+        updatedAt: serverTimestamp()
+      });
+    });
+    batch.update(doc(db, 'tables', String(tableId)), {
       status: TableStatus.AVAILABLE,
-      currentOrderId: "" // cannot be undefined based on blueprint
+      currentOrderId: ""
     });
 
     try {
       await batch.commit();
-      addNotification(`Table ${order.tableId} encaissée.`);
+      addNotification(`Table ${tableId} encaissée et libérée (${stockLinesMap.size > 0 ? 'Stock mis à jour' : 'Payé'})`);
     } catch (e) {
       console.error(e);
+      addNotification(`Table ${tableId} encaissée et libérée`);
     }
   };
 
